@@ -253,18 +253,28 @@ function setupPipStream() {
     vid.srcObject = cv.captureStream(5); vid.muted = true; pipReady = true; return true;
   } catch (e) { return false; }
 }
-async function togglePip() {
+// NOTE: must stay synchronous up to the PiP request — awaiting anything first (e.g. play())
+// makes Safari drop the user-activation and reject with "not triggered by a user activation".
+function togglePip() {
   try {
-    if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+    if (document.pictureInPictureElement) { document.exitPictureInPicture(); return; }
     if (vid.webkitPresentationMode === 'picture-in-picture') { vid.webkitSetPresentationMode('inline'); return; }
     if (!setupPipStream()) { toast('This browser can\'t make the mini overlay.'); return; }
     renderTick(true);
-    await vid.play();
-    if (vid.requestPictureInPicture) await vid.requestPictureInPicture();
-    else if (vid.webkitSupportsPresentationMode && vid.webkitSupportsPresentationMode('picture-in-picture')) vid.webkitSetPresentationMode('picture-in-picture');
-    else toast('Picture-in-Picture isn\'t supported here (needs iOS Safari 14+ or desktop Chrome/Safari).', 5000);
+    const p = vid.play(); if (p && p.catch) p.catch(() => {});
+    if (vid.webkitSupportsPresentationMode && vid.webkitSupportsPresentationMode('picture-in-picture')) {
+      vid.webkitSetPresentationMode('picture-in-picture');            // iOS / Safari path (synchronous)
+    } else if (vid.requestPictureInPicture) {
+      vid.requestPictureInPicture().catch(e => toast('Couldn\'t open overlay: ' + (e && e.message || e) + ' — try tapping the button again.', 5000));
+    } else {
+      toast('Picture-in-Picture isn\'t supported here (needs iOS Safari 14+ or desktop Chrome/Safari).', 5000);
+    }
   } catch (e) { toast('Couldn\'t open overlay: ' + (e && e.message || e), 5000); }
 }
+// Get the hidden video stream loaded and playing on the first tap anywhere, so it is ready when PiP is requested.
+function primeVideo() { if (setupPipStream()) { const p = vid.play(); if (p && p.catch) p.catch(() => {}); } }
+document.addEventListener('pointerdown', primeVideo, {once:true, passive:true});
+setupPipStream();
 
 /* ---------- engine ---------- */
 function start() {
